@@ -6,9 +6,12 @@ Eine Ausmal-App für Kinder. Sie läuft im Browser und lässt sich wie eine App 
 
 ## Was die App kann
 
-- Sechs gezeichnete Motive und beliebig viele eigene Ausmalbilder
-- Farbeimer mit 13 Farben und Radierer
-- Rückgängig, Alles leeren und Teilen (um das Bild zu sichern, wo das Gerät es unterstützt)
+- Sechs gezeichnete Motive, ein leeres Blatt und beliebig viele eigene Ausmalbilder
+- Zwei Werkzeuge, zwischen denen man unten links wechselt:
+  - **Eimer:** Fläche antippen, sie füllt sich mit der gewählten Farbe
+  - **Stift:** frei malen in drei Stärken. Der Stift malt unter den Linien, sie bleiben also immer schwarz sichtbar
+- 13 Farben und Radierer (die weiße Farbe)
+- Rückgängig (nimmt die letzte Füllung oder den letzten Strich zurück), Alles leeren und Teilen (um das Bild zu sichern, wo das Gerät es unterstützt)
 - Eigene Bilder hochladen:
   - **Strichzeichnungen** (schwarze Linien auf weißem Grund) werden direkt übernommen
   - **Fotos** werden in Farbflächen zerlegt, wie ein Mosaik, mit einem Regler für die Detailmenge
@@ -58,6 +61,8 @@ Die Bilddatei als `motiv1.png`, `motiv2.png`, `motiv3.png` und so weiter in dies
 
 - Fotos ergeben Farbflächen, keine Umrisszeichnung. Das gelingt bei klaren Formen gut, bei Fell oder vielen Details weniger.
 - Ausgemalte Bilder bleiben nur, solange die App geöffnet ist. Mit dem Teilen-Knopf lässt sich ein Bild vorher sichern.
+- Viele geöffnete und bemalte Bilder brauchen Arbeitsspeicher. Auf älteren Geräten kann der Browser die Seite dann im Hintergrund beenden.
+- Der Stift reagiert nur auf einen Finger gleichzeitig.
 - Die erste Öffnung braucht Internet.
 - Die App sperrt das Handy nicht. Damit Kinder die App nicht verlassen, hilft *Geführter Zugriff* (iPhone) oder *App-Fixierung* (Android).
 
@@ -67,4 +72,4 @@ Alle Bilder werden auf dem Gerät verarbeitet. Es gibt keine Konten, keine Werbu
 
 ## Technik
 
-Eine einzige HTML-Datei mit JavaScript ohne Bibliotheken. Die Umwandlung von Bildern läuft im Browser: Strichzeichnungen werden bereinigt und kleine Lücken geschlossen, Fotos werden geglättet, in Farbflächen zerlegt und mit Linien umrandet. Die Schrift ist Baloo 2 (SIL Open Font License).
+Eine einzige HTML-Datei mit JavaScript ohne Bibliotheken. Der Eimer füllt zusammenhängende helle Flächen, der Stift mischt seine Farbe mit der Helligkeit der Vorlage, deshalb bleiben die Linien oben. Die Umwandlung von Bildern läuft im Browser: Strichzeichnungen werden bereinigt und kleine Lücken geschlossen, Fotos werden geglättet, in Farbflächen zerlegt und mit Linien umrandet. Die Schrift ist Baloo 2 (SIL Open Font License).

@@ -1,5 +1,6 @@
 // Offline-Cache für die Web-Version (PWA). In der iOS-App liegen die Dateien ohnehin lokal.
-var CACHE = 'malkasten-v1';
+// Mit Netz wird immer die neueste Version geladen, ohne Netz kommt die gespeicherte.
+var CACHE = 'malkasten-v2';
 var FILES = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -14,5 +15,13 @@ self.addEventListener('activate', function (e) {
 });
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request).then(function (r) { return r || fetch(e.request); }));
+  e.respondWith(
+    fetch(e.request).then(function (res) {
+      var copy = res.clone();
+      caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
+      return res;
+    }).catch(function () {
+      return caches.match(e.request, { ignoreSearch: true });
+    })
+  );
 });

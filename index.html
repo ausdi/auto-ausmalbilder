@@ -440,20 +440,15 @@
     return cent;
   }
 
-  function modeFilter(lab, w, h, K, r) {
-    var out = new Uint8Array(lab.length), cnt = new Uint16Array(K), x, y, dx, dy, c, best, bc;
-    for (y = 0; y < h; y++) {
-      for (x = 0; x < w; x++) {
-        cnt.fill(0);
-        var y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r), x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
-        for (dy = y0; dy <= y1; dy++) for (dx = x0; dx <= x1; dx++) cnt[lab[dy * w + dx]]++;
-        var own = lab[y * w + x];
-        best = own; bc = cnt[own];
-        for (c = 0; c < K; c++) if (cnt[c] > bc) { bc = cnt[c]; best = c; }
-        out[y * w + x] = best;
-      }
+  // glättet die Flächenränder: jedes Pixel bekommt die Fläche, die in seiner Umgebung am stärksten vertreten ist
+  function smoothLabels(lab, w, h, K, r) {
+    var n = w * h, best = new Uint8Array(n), bv = new Uint8Array(n), plane = new Uint8Array(n), i, c;
+    for (c = 0; c < K; c++) {
+      for (i = 0; i < n; i++) plane[i] = lab[i] === c ? 255 : 0;
+      var bl = boxBlur(plane, w, h, r, 2);
+      for (i = 0; i < n; i++) if (bl[i] > bv[i]) { bv[i] = bl[i]; best[i] = c; }
     }
-    return out;
+    return best;
   }
 
   // kleine Gebiete werden dem Nachbarn mit dem längsten gemeinsamen Rand zugeschlagen
@@ -480,17 +475,74 @@
     }
   }
 
+  // kantenerhaltendes Glätten: Rauschen und Fell verschwinden, echte Umrisse bleiben
+  var rangeTab = null;
+  function bilateral(px, w, h, rad, passes) {
+    if (!rangeTab) {
+      rangeTab = new Float32Array(4096);
+      for (var q = 0; q < 4096; q++) rangeTab[q] = Math.exp(-(q * 64) / (2 * 30 * 30));
+    }
+    var src = px, dst = new Uint8Array(px.length), x, y, dx, dy, p;
+    for (var it = 0; it < passes; it++) {
+      for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+          p = (y * w + x) * 3;
+          var r0 = src[p], g0 = src[p + 1], b0 = src[p + 2], sr = 0, sg = 0, sb = 0, sw = 0;
+          var y0 = Math.max(0, y - rad), y1 = Math.min(h - 1, y + rad), x0 = Math.max(0, x - rad), x1 = Math.min(w - 1, x + rad);
+          for (dy = y0; dy <= y1; dy++) {
+            for (dx = x0; dx <= x1; dx++) {
+              var o = (dy * w + dx) * 3, a = src[o] - r0, b = src[o + 1] - g0, c = src[o + 2] - b0;
+              var wt = rangeTab[Math.min(4095, (a * a + b * b + c * c) >> 6)];
+              sr += src[o] * wt; sg += src[o + 1] * wt; sb += src[o + 2] * wt; sw += wt;
+            }
+          }
+          dst[p] = sr / sw; dst[p + 1] = sg / sw; dst[p + 2] = sb / sw;
+        }
+      }
+      var tmp = src; src = dst; dst = (tmp === px) ? new Uint8Array(px.length) : tmp;
+    }
+    return src;
+  }
+
+  // Ist das Bild schon eine Strichzeichnung (schwarze Linien auf weiß)? Dann wird es direkt verwendet.
+  function isLineArt(px) {
+    var n = SM * SM, dark = 0, light = 0, mid = 0, colorful = 0, i, o;
+    for (i = 0; i < n; i++) {
+      o = i * 3;
+      var r = px[o], g = px[o + 1], b = px[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      var y = (r * 77 + g * 150 + b * 29) >> 8;
+      if (mx - mn > 50) colorful++;
+      if (y < 90) dark++; else if (y > 195) light++; else mid++;
+    }
+    return colorful / n < 0.03 && light / n > 0.6 && dark / n > 0.015 && dark / n < 0.35 && mid / n < 0.14;
+  }
+
+  // Strichzeichnung -> Linienbild: Linien leicht verstärken, kleine Lücken schließen
+  function toLineArt(px) {
+    var n = SM * SM, mask = new Uint8Array(n), lab = new Uint8Array(n), i;
+    for (i = 0; i < n; i++) mask[i] = ((px[i * 3] * 77 + px[i * 3 + 1] * 150 + px[i * 3 + 2] * 29) >> 8) < 150 ? 1 : 0;
+    mask = dilate(mask, SM, SM, 1);
+    for (i = 0; i < n; i++) lab[i] = mask[i];
+    mergeSmall(lab, SM, SM, 2, 60);
+    return upscaleMask(lab, 2);
+  }
+
+  function upscaleMask(mask, blurR) {
+    var big = new Uint8Array(N * N), f2 = N / SM, x, y, i;
+    for (y = 0; y < N; y++) {
+      var sy = Math.min(SM - 1, (y / f2) | 0) * SM;
+      for (x = 0; x < N; x++) big[y * N + x] = mask[sy + Math.min(SM - 1, (x / f2) | 0)] ? 255 : 0;
+    }
+    var bl = boxBlur(big, N, N, blurR, 2), lum = new Uint8Array(N * N);
+    for (i = 0; i < lum.length; i++) lum[i] = bl[i] > 110 ? 0 : 255;
+    return lum;
+  }
+
   // px: RGB (SM x SM, 3 Bytes je Pixel) -> Linienbild N x N (0 = Linie, 255 = Fläche); detail 0..1
   function toRegions(px, detail) {
     var w = SM, h = SM, n = w * h, i, c;
-    // leicht glätten, damit Rauschen keine Flächen bildet
-    var ch = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
-    for (i = 0; i < n; i++) { ch[0][i] = px[i * 3]; ch[1][i] = px[i * 3 + 1]; ch[2][i] = px[i * 3 + 2]; }
-    var sm = [boxBlur(ch[0], w, h, 2, 2), boxBlur(ch[1], w, h, 2, 2), boxBlur(ch[2], w, h, 2, 2)];
-    var sp = new Uint8Array(n * 3);
-    for (i = 0; i < n; i++) { sp[i * 3] = sm[0][i]; sp[i * 3 + 1] = sm[1][i]; sp[i * 3 + 2] = sm[2][i]; }
-
-    var K = Math.round(5 + detail * 8);
+    var sp = bilateral(px, w, h, 3, 2);
+    var K = Math.round(4 + detail * 6);
     var cent = kmeans(sp, n, K);
     var lab = new Uint8Array(n);
     for (i = 0; i < n; i++) {
@@ -502,9 +554,9 @@
       }
       lab[i] = bi;
     }
-    lab = modeFilter(lab, w, h, K, 3);
-    lab = modeFilter(lab, w, h, K, 3);
-    mergeSmall(lab, w, h, K, Math.round(150 + (1 - detail) * 700));
+    lab = smoothLabels(lab, w, h, K, 4);
+    mergeSmall(lab, w, h, K, Math.round(500 + (1 - detail) * 2500));
+    lab = smoothLabels(lab, w, h, K, 2);
 
     var mask = new Uint8Array(n), x, y;
     for (y = 0; y < h; y++) {
@@ -515,17 +567,7 @@
       }
     }
     mask = dilate(mask, w, h, 1);
-
-    // auf N x N vergrößern und die Kanten glätten
-    var big = new Uint8Array(N * N), f2 = N / w;
-    for (y = 0; y < N; y++) {
-      var sy = Math.min(h - 1, (y / f2) | 0) * w;
-      for (x = 0; x < N; x++) big[y * N + x] = mask[sy + Math.min(w - 1, (x / f2) | 0)] ? 255 : 0;
-    }
-    var blurred = boxBlur(big, N, N, 2, 2);
-    var lum = new Uint8Array(N * N);
-    for (i = 0; i < lum.length; i++) lum[i] = blurred[i] > 110 ? 0 : 255;
-    return lum;
+    return upscaleMask(mask, 3);
   }
 
   function makeEntry(lum) {
@@ -545,7 +587,7 @@
     return thumbCv.toDataURL('image/png');
   }
   function buildPhoto(m) {
-    var entry = makeEntry(toRegions(m.px, m.detail));
+    var entry = makeEntry(m.lineart ? toLineArt(m.px) : toRegions(m.px, m.detail));
     store[m.id] = entry;
     m.thumb = makeThumb(entry.cur);
   }
@@ -567,7 +609,7 @@
           var d = x.getImageData(0, 0, SM, SM).data, rgbPx = new Uint8Array(SM * SM * 3);
           for (var p = 0, o = 0, q = 0; p < SM * SM; p++, o += 4, q += 3) { rgbPx[q] = d[o]; rgbPx[q + 1] = d[o + 1]; rgbPx[q + 2] = d[o + 2]; }
           photoSeq++;
-          var m = { id: 'foto' + photoSeq, name: 'Foto ' + photoSeq, photo: true, px: rgbPx, detail: 0.5 };
+          var m = { id: 'foto' + photoSeq, name: 'Foto ' + photoSeq, photo: true, px: rgbPx, detail: 0.5, lineart: isLineArt(rgbPx) };
           var photos = motifs.filter(function (q) { return q.photo; });
           if (photos.length >= MAXPHOTOS) {
             var old = photos[0];
@@ -575,6 +617,7 @@
             motifs.splice(motifs.indexOf(old), 1);
           }
           buildPhoto(m);
+          if (m.lineart) toast('Strichzeichnung erkannt, sie wird direkt verwendet');
           motifs.push(m);
           renderNav();
           openMotif(motifs.length - 1);
@@ -600,7 +643,7 @@
     var btns = $('motifs').children;
     for (var t = 0; t < btns.length; t++) btns[t].setAttribute('aria-pressed', t === i ? 'true' : 'false');
     try { btns[i].scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
-    $('detail').hidden = !m.photo;
+    $('detail').hidden = !m.photo || m.lineart;
     if (m.photo) $('detailRange').value = Math.round(m.detail * 100);
     var s = store[m.id];
     if (s) { current = s; ctx.putImageData(s.cur, 0, 0); updateUndo(); return; }

@@ -22,18 +22,19 @@
     --chip: #ffffff;
     --line: #c4cfe0;
     --accent: #2b59e0;
+    --on-accent: #ffffff;
     --shadow: rgba(24, 35, 58, 0.16);
     --font-display: 'Baloo 2', ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #131a26; --fg: #e8edf6; --muted: #9aa6ba; --chip: #1e2736; --line: #2c3749; --accent: #86a5ff; --shadow: rgba(0, 0, 0, 0.5);
+      --bg: #131a26; --fg: #e8edf6; --muted: #9aa6ba; --chip: #1e2736; --line: #2c3749; --accent: #86a5ff; --on-accent: #10182b; --shadow: rgba(0, 0, 0, 0.5);
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #131a26; --fg: #e8edf6; --muted: #9aa6ba; --chip: #1e2736; --line: #2c3749; --accent: #86a5ff; --shadow: rgba(0, 0, 0, 0.5);
+    --bg: #131a26; --fg: #e8edf6; --muted: #9aa6ba; --chip: #1e2736; --line: #2c3749; --accent: #86a5ff; --on-accent: #10182b; --shadow: rgba(0, 0, 0, 0.5);
     color-scheme: dark;
   }
   [hidden] { display: none !important; }
@@ -137,6 +138,37 @@
     max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 14px;
     background: var(--fg); color: var(--bg); font-size: 15px; font-weight: 800; text-align: center;
   }
+  .btn {
+    flex: 1; font: 800 16px/1 var(--font-display); height: 46px; padding: 0 18px;
+    border-radius: 14px; border: 1px solid var(--line); background: var(--chip); color: var(--fg);
+    cursor: pointer; touch-action: manipulation;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+  .intro {
+    position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    background: rgba(10, 16, 30, 0.6);
+  }
+  .card {
+    width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 14px 20px 20px; border-radius: 22px;
+    background: var(--chip); border: 1px solid var(--line); box-shadow: 0 20px 50px var(--shadow);
+  }
+  .skip { align-self: flex-end; padding: 6px 2px; border: 0; background: none; color: var(--muted); font: 800 15px var(--font-display); cursor: pointer; }
+  .art { height: 124px; display: grid; place-items: center; border-radius: 16px; background: var(--bg); color: var(--fg); }
+  .art svg { width: 100%; max-width: 250px; height: 100%; }
+  .card h2 { margin: 0; font-size: 23px; line-height: 1.15; font-weight: 800; text-wrap: balance; }
+  .card p { margin: 0; font-size: 17px; line-height: 1.4; }
+  .promptbox { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: var(--bg); border: 2px dashed var(--accent); }
+  #promptText { font-size: 15px; line-height: 1.4; -webkit-user-select: text; user-select: text; }
+  .promptbox .btn { flex: none; height: 40px; }
+  .dots { display: flex; justify-content: center; gap: 8px; padding-block: 2px; }
+  .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+  .dots i.on { background: var(--accent); }
+  .nav { display: flex; gap: 10px; }
+  .toast { z-index: 20; }
   @media (prefers-reduced-motion: reduce) { .sw { transition: none; } }
 </style>
 </head>
@@ -144,6 +176,9 @@
 <header class="top">
   <h1>Malkasten</h1>
   <div class="acts">
+    <button class="ib" id="help" type="button" aria-label="Hilfe: eigene Bilder ausmalen">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg>
+    </button>
     <button class="ib" id="undo" type="button" aria-label="Rückgängig" disabled>
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
     </button>
@@ -178,6 +213,23 @@
 </main>
 
 <section class="palette" id="palette" aria-label="Farben"></section>
+<div class="intro" id="intro" role="dialog" aria-modal="true" aria-labelledby="introTitle" hidden>
+  <div class="card">
+    <button class="skip" id="introSkip" type="button">Überspringen</button>
+    <div class="art" id="introArt" aria-hidden="true"></div>
+    <h2 id="introTitle"></h2>
+    <p id="introText"></p>
+    <div class="promptbox" id="introPrompt" hidden>
+      <div id="promptText">Zeichne ein Ausmalbild für Kinder: [Motiv]. Dicke, geschlossene schwarze Linien, weißer Hintergrund, keine Grautöne, keine Schattierung.</div>
+      <button class="btn" id="copyPrompt" type="button">Text kopieren</button>
+    </div>
+    <div class="dots" id="introDots" aria-hidden="true"></div>
+    <div class="nav">
+      <button class="btn" id="introBack" type="button">Zurück</button>
+      <button class="btn primary" id="introNext" type="button">Weiter</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script>
@@ -185,7 +237,7 @@
   'use strict';
   var N = 1000;          // Zeichenfläche in Pixeln
   var T = 170;           // Helligkeit ab der ein Pixel als Fläche (nicht als Linie) gilt
-  var MAXUNDO = 8;
+  var MAXUNDO = 6;
   var MAXPHOTOS = 6;
 
   // ---------- Motive (SVG, Flächen weiß, Linien schwarz) ----------
@@ -630,44 +682,47 @@
     m.thumb = makeThumb(entry.cur);
   }
 
+  // Bild analysieren: Strichzeichnung (ganzes Bild, volle Auflösung) oder Foto (quadratisch, Farbflächen)
+  function analyzeImage(img) {
+    var c = document.createElement('canvas');
+    c.width = N; c.height = N;
+    var x = c.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingQuality = 'high';
+    x.fillStyle = '#fff'; x.fillRect(0, 0, N, N);
+    var fit = Math.min(N / img.naturalWidth, N / img.naturalHeight);
+    x.drawImage(img, (N - img.naturalWidth * fit) / 2, (N - img.naturalHeight * fit) / 2, img.naturalWidth * fit, img.naturalHeight * fit);
+    var full = x.getImageData(0, 0, N, N).data, p, o;
+    if (isLineArtData(full)) {
+      var g = new Uint8Array(N * N);
+      for (p = 0, o = 0; p < g.length; p++, o += 4) g[p] = (full[o] * 77 + full[o + 1] * 150 + full[o + 2] * 29) >> 8;
+      return { lineart: true, gray: g };
+    }
+    var c2 = document.createElement('canvas');
+    c2.width = SM; c2.height = SM;
+    var x2 = c2.getContext('2d', { willReadFrequently: true });
+    x2.imageSmoothingQuality = 'high';
+    x2.fillStyle = '#fff'; x2.fillRect(0, 0, SM, SM);
+    var sc = Math.max(SM / img.naturalWidth, SM / img.naturalHeight);
+    var dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+    x2.drawImage(img, (SM - dw) / 2, (SM - dh) / 2, dw, dh);
+    var d = x2.getImageData(0, 0, SM, SM).data, rgbPx = new Uint8Array(SM * SM * 3), q;
+    for (p = 0, o = 0, q = 0; p < SM * SM; p++, o += 4, q += 3) { rgbPx[q] = d[o]; rgbPx[q + 1] = d[o + 1]; rgbPx[q + 2] = d[o + 2]; }
+    return { lineart: false, px: rgbPx };
+  }
+
   function addPhoto(file) {
-    busy(true, 'Foto wird umgewandelt …');
+    busy(true, 'Bild wird umgewandelt …');
     var url = URL.createObjectURL(file), img = new Image();
     img.onload = function () {
       later(function () {
         try {
-          var c = document.createElement('canvas');
-          c.width = N; c.height = N;
-          var x = c.getContext('2d', { willReadFrequently: true });
-          x.imageSmoothingQuality = 'high';
-          x.fillStyle = '#fff'; x.fillRect(0, 0, N, N);
-          // zuerst das ganze Bild einpassen, damit bei Strichzeichnungen nichts abgeschnitten wird
-          var fit = Math.min(N / img.naturalWidth, N / img.naturalHeight);
-          x.drawImage(img, (N - img.naturalWidth * fit) / 2, (N - img.naturalHeight * fit) / 2, img.naturalWidth * fit, img.naturalHeight * fit);
-          var full = x.getImageData(0, 0, N, N).data;
           photoSeq++;
-          var m;
-          if (isLineArtData(full)) {
-            var g = new Uint8Array(N * N);
-            for (var p = 0, o = 0; p < g.length; p++, o += 4) g[p] = (full[o] * 77 + full[o + 1] * 150 + full[o + 2] * 29) >> 8;
-            m = { id: 'foto' + photoSeq, name: 'Bild ' + photoSeq, photo: true, lineart: true, gray: g, detail: 0.5 };
-          } else {
-            // Foto: quadratisch zuschneiden und in Flächen zerlegen
-            var c2 = document.createElement('canvas');
-            c2.width = SM; c2.height = SM;
-            var x2 = c2.getContext('2d', { willReadFrequently: true });
-            x2.imageSmoothingQuality = 'high';
-            x2.fillStyle = '#fff'; x2.fillRect(0, 0, SM, SM);
-            var sc = Math.max(SM / img.naturalWidth, SM / img.naturalHeight);
-            var dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
-            x2.drawImage(img, (SM - dw) / 2, (SM - dh) / 2, dw, dh);
-            var d = x2.getImageData(0, 0, SM, SM).data, rgbPx = new Uint8Array(SM * SM * 3);
-            for (var p2 = 0, o2 = 0, q = 0; p2 < SM * SM; p2++, o2 += 4, q += 3) { rgbPx[q] = d[o2]; rgbPx[q + 1] = d[o2 + 1]; rgbPx[q + 2] = d[o2 + 2]; }
-            m = { id: 'foto' + photoSeq, name: 'Foto ' + photoSeq, photo: true, lineart: false, px: rgbPx, detail: 0.5 };
-          }
-          var photos = motifs.filter(function (q) { return q.photo; });
-          if (photos.length >= MAXPHOTOS) {
-            var old = photos[0];
+          var m = { id: 'foto' + photoSeq, name: 'Eigenes Bild ' + photoSeq, photo: true, uploaded: true, detail: 0.5 };
+          var a = analyzeImage(img);
+          for (var k in a) m[k] = a[k];
+          var mine = motifs.filter(function (q) { return q.uploaded; });
+          if (mine.length >= MAXPHOTOS) {
+            var old = mine[0];
             delete store[old.id];
             motifs.splice(motifs.indexOf(old), 1);
           }
@@ -677,7 +732,7 @@
           renderNav();
           openMotif(motifs.length - 1);
         } catch (err) {
-          toast('Das Foto konnte nicht umgewandelt werden');
+          toast('Das Bild konnte nicht umgewandelt werden');
         }
         URL.revokeObjectURL(url);
         busy(false);
@@ -691,6 +746,47 @@
     img.src = url;
   }
 
+  // Mitgelieferte Bilder (motiv1.png, motiv2.png, ...) werden erst beim Öffnen umgewandelt
+  function loadExtra(m) {
+    busy(true, 'Bild wird vorbereitet …');
+    var img = new Image();
+    img.onload = function () {
+      later(function () {
+        try {
+          var a = analyzeImage(img);
+          for (var k in a) m[k] = a[k];
+          m.photo = true; m.detail = 0.5;
+          buildPhoto(m);
+          renderNav();
+        } catch (err) {
+          toast('Das Bild konnte nicht umgewandelt werden');
+        }
+        busy(false);
+        if (store[m.id] && motifs[curIdx] === m) openMotif(curIdx);
+      });
+    };
+    img.onerror = function () { busy(false); toast('Dieses Bild kann nicht gelesen werden'); };
+    img.src = m.src;
+  }
+
+  function probe(name) {
+    return fetch(name).then(function (r) { return r.ok ? r.blob() : null; })
+      .then(function (b) { return b ? URL.createObjectURL(b) : null; })
+      .catch(function () { return null; });
+  }
+  function loadExtras() {
+    var n = 1;
+    (function next() {
+      if (n > 40) return;
+      probe('motiv' + n + '.png').then(function (u) { return u || probe('motiv' + n + '.jpg'); }).then(function (url) {
+        if (!url) return;
+        motifs.push({ id: 'bild' + n, name: 'Bild ' + n, src: url, extra: true });
+        renderNav();
+        n++; next();
+      });
+    })();
+  }
+
   // ---------- Motiv öffnen ----------
   function openMotif(i) {
     curIdx = i;
@@ -702,6 +798,7 @@
     if (m.photo) $('detailRange').value = Math.round(m.detail * 100);
     var s = store[m.id];
     if (s) { current = s; ctx.putImageData(s.cur, 0, 0); updateUndo(); return; }
+    if (m.src) { loadExtra(m); return; }
     var img = new Image();
     img.onload = function () {
       var oc = document.createElement('canvas');
@@ -799,7 +896,69 @@
   });
 
   // Foto-Auswahl und Detailregler
-  $('photoBtn').addEventListener('click', function () { $('file').click(); });
+  // ---------- Einführung beim ersten Mal ----------
+  var SLIDES = [
+    { title: 'Eigene Bilder ausmalen',
+      text: 'Tippe auf „Foto" und wähle ein Bild aus deiner Mediathek oder mache ein neues Foto.',
+      art: '<svg viewBox="0 0 200 120" class="ic" stroke-width="3"><g transform="translate(14 26) scale(2.7)"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></g><path d="M92 60h26m-9-9 9 9-9 9"/><g fill="#fff" stroke="#000" stroke-width="4" stroke-linejoin="round">' + star(160, 62, 36) + '</g></svg>' },
+    { title: 'Am schönsten: Ausmalbilder',
+      text: 'Bilder mit schwarzen Linien auf weißem Grund übernimmt die App unverändert. Die Farbe bleibt in jeder geschlossenen Fläche.',
+      art: '<svg viewBox="0 0 200 120" class="ic" stroke-width="3"><g fill="#fff" stroke="#000" stroke-width="4" stroke-linejoin="round">' + star(48, 62, 34) + '</g><path d="M92 60h26m-9-9 9 9-9 9"/><g fill="#fdd835" stroke="#000" stroke-width="4" stroke-linejoin="round">' + star(152, 62, 34) + '</g></svg>' },
+    { title: 'Ausmalbilder von einer KI erstellen lassen',
+      text: 'Bitte eine KI mit Bildfunktion um ein Ausmalbild und lade das Ergebnis hier hoch. Zum Beispiel so:',
+      prompt: true,
+      art: '<svg viewBox="0 0 200 120" class="ic" stroke-width="3.5"><path d="M30 18h140a10 10 0 0 1 10 10v50a10 10 0 0 1-10 10H92l-24 20V88H30a10 10 0 0 1-10-10V28a10 10 0 0 1 10-10z"/><path d="M38 40h104M38 58h124"/></svg>' },
+    { title: 'Und normale Fotos?',
+      text: 'Fotos zerlegt die App in Farbflächen, wie ein Mosaik. Mit dem Regler „Details" stellst du ein, wie fein es wird. Am besten klappen Bilder mit klaren Formen.',
+      art: '<svg viewBox="0 0 200 120" stroke="#000" stroke-width="3.5" stroke-linejoin="round"><rect x="28" y="16" width="52" height="42" rx="8" fill="#fb8c00"/><rect x="80" y="16" width="42" height="42" rx="8" fill="#8bc34a"/><rect x="122" y="16" width="50" height="42" rx="8" fill="#64b5f6"/><rect x="28" y="58" width="72" height="42" rx="8" fill="#f48fb1"/><rect x="100" y="58" width="72" height="42" rx="8" fill="#fdd835"/></svg>' }
+  ];
+  var introIdx = 0, introFromPhoto = false;
+  function seenIntro() { try { return localStorage.getItem('malkasten-intro') === '1'; } catch (e) { return false; } }
+  function markIntro() { try { localStorage.setItem('malkasten-intro', '1'); } catch (e) {} }
+  function renderIntro() {
+    var s = SLIDES[introIdx], dots = '';
+    $('introArt').innerHTML = s.art;
+    $('introTitle').textContent = s.title;
+    $('introText').textContent = s.text;
+    $('introPrompt').hidden = !s.prompt;
+    for (var k = 0; k < SLIDES.length; k++) dots += '<i' + (k === introIdx ? ' class="on"' : '') + '></i>';
+    $('introDots').innerHTML = dots;
+    $('introBack').style.visibility = introIdx === 0 ? 'hidden' : 'visible';
+    $('introNext').textContent = introIdx === SLIDES.length - 1 ? 'Bild auswählen' : 'Weiter';
+  }
+  function showIntro(fromPhoto) {
+    introIdx = 0; introFromPhoto = fromPhoto;
+    renderIntro();
+    $('intro').hidden = false;
+    $('introNext').focus();
+  }
+  function closeIntro(openChooser) {
+    $('intro').hidden = true;
+    markIntro();
+    if (openChooser) $('file').click();
+  }
+  $('introNext').addEventListener('click', function () {
+    if (introIdx < SLIDES.length - 1) { introIdx++; renderIntro(); } else closeIntro(true);
+  });
+  $('introBack').addEventListener('click', function () { if (introIdx > 0) { introIdx--; renderIntro(); } });
+  $('introSkip').addEventListener('click', function () { closeIntro(introFromPhoto); });
+  $('intro').addEventListener('click', function (e) { if (e.target === $('intro')) closeIntro(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('intro').hidden) closeIntro(false); });
+  function selectPrompt() {
+    var r = document.createRange(); r.selectNodeContents($('promptText'));
+    var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
+  $('copyPrompt').addEventListener('click', function () {
+    var txt = $('promptText').textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { toast('Text kopiert'); }, function () { selectPrompt(); toast('Text markiert, bitte selbst kopieren'); });
+    } else { selectPrompt(); toast('Text markiert, bitte selbst kopieren'); }
+  });
+  $('help').addEventListener('click', function () { showIntro(false); });
+
+  $('photoBtn').addEventListener('click', function () {
+    if (seenIntro()) $('file').click(); else showIntro(true);
+  });
   $('file').addEventListener('change', function (e) {
     var f0 = e.target.files && e.target.files[0];
     e.target.value = '';
@@ -828,7 +987,7 @@
       b.setAttribute('aria-label', m.name); b.title = m.name;
       b.setAttribute('aria-pressed', i === curIdx ? 'true' : 'false');
       var im = document.createElement('img');
-      im.alt = ''; im.src = m.thumb || svgUrl(m.svg);
+      im.alt = ''; im.src = m.thumb || m.src || svgUrl(m.svg);
       b.appendChild(im);
       b.addEventListener('click', function () { openMotif(motifs.indexOf(m)); });
       nav.appendChild(b);
@@ -854,6 +1013,7 @@
   });
 
   openMotif(0);
+  loadExtras();
 
   // Offline-Cache für die Web-Version (in der iOS-App nicht nötig)
   try {

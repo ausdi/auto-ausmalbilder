@@ -504,27 +504,65 @@
     return src;
   }
 
-  // Ist das Bild schon eine Strichzeichnung (schwarze Linien auf weiß)? Dann wird es direkt verwendet.
-  function isLineArt(px) {
-    var n = SM * SM, dark = 0, light = 0, mid = 0, colorful = 0, i, o;
-    for (i = 0; i < n; i++) {
-      o = i * 3;
-      var r = px[o], g = px[o + 1], b = px[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-      var y = (r * 77 + g * 150 + b * 29) >> 8;
+  // Ist das Bild schon eine Strichzeichnung (dunkle Linien auf hellem Papier, kaum Farbe)? Dann wird es direkt verwendet.
+  function isLineArtData(d) {
+    var n = N * N, dark = 0, light = 0, mid = 0, colorful = 0, i, o;
+    for (i = 0, o = 0; i < n; i++, o += 4) {
+      var r = d[o], g = d[o + 1], b = d[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
       if (mx - mn > 50) colorful++;
-      if (y < 90) dark++; else if (y > 195) light++; else mid++;
+      var y = (r * 77 + g * 150 + b * 29) >> 8;
+      if (y < 100) dark++; else if (y > 200) light++; else mid++;
     }
-    return colorful / n < 0.03 && light / n > 0.6 && dark / n > 0.015 && dark / n < 0.35 && mid / n < 0.14;
+    return colorful / n < 0.03 && light / n > 0.6 && (dark + mid) / n > 0.01 && dark / n < 0.35 && mid / n < 0.2;
   }
 
-  // Strichzeichnung -> Linienbild: Linien leicht verstärken, kleine Lücken schließen
-  function toLineArt(px) {
-    var n = SM * SM, mask = new Uint8Array(n), lab = new Uint8Array(n), i;
-    for (i = 0; i < n; i++) mask[i] = ((px[i * 3] * 77 + px[i * 3 + 1] * 150 + px[i * 3 + 2] * 29) >> 8) < 150 ? 1 : 0;
-    mask = dilate(mask, SM, SM, 1);
-    for (i = 0; i < n; i++) lab[i] = mask[i];
-    mergeSmall(lab, SM, SM, 2, 60);
-    return upscaleMask(lab, 2);
+  function minFilter3(a, w, h) {
+    var tmp = new Uint8Array(w * h), out = new Uint8Array(w * h), x, y, v, row;
+    for (y = 0; y < h; y++) {
+      row = y * w;
+      for (x = 0; x < w; x++) {
+        v = a[row + x];
+        if (x > 0 && a[row + x - 1] < v) v = a[row + x - 1];
+        if (x < w - 1 && a[row + x + 1] < v) v = a[row + x + 1];
+        tmp[row + x] = v;
+      }
+    }
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        v = tmp[y * w + x];
+        if (y > 0 && tmp[(y - 1) * w + x] < v) v = tmp[(y - 1) * w + x];
+        if (y < h - 1 && tmp[(y + 1) * w + x] < v) v = tmp[(y + 1) * w + x];
+        out[y * w + x] = v;
+      }
+    }
+    return out;
+  }
+
+  function maxFilter3(a, w, h) {
+    var n = a.length, inv = new Uint8Array(n), i;
+    for (i = 0; i < n; i++) inv[i] = 255 - a[i];
+    inv = minFilter3(inv, w, h);
+    for (i = 0; i < n; i++) inv[i] = 255 - inv[i];
+    return inv;
+  }
+
+  // Strichzeichnung -> Linienbild in voller Auflösung: Linien um einen Pixel verstärken, Krümel und winzige Lücken bereinigen
+  function toLineArt(gray) {
+    var n = N * N, i, lum = new Uint8Array(n);
+    for (i = 0; i < n; i++) { var v = (gray[i] - 90) * 255 / 110; lum[i] = v < 0 ? 0 : v > 255 ? 255 : v; }
+    // Lücken bis etwa 4 Pixel schließen (Linien wachsen, dann schrumpfen sie auf die alte Dicke), danach etwas kräftiger zeichnen
+    lum = minFilter3(minFilter3(lum, N, N), N, N);
+    lum = maxFilter3(maxFilter3(lum, N, N), N, N);
+    lum = minFilter3(lum, N, N);
+    var lab = new Uint8Array(n);
+    for (i = 0; i < n; i++) lab[i] = lum[i] < T ? 1 : 0;
+    mergeSmall(lab, N, N, 2, 40);
+    for (i = 0; i < n; i++) {
+      var isLine = lum[i] < T;
+      if (lab[i] === 1 && !isLine) lum[i] = 0;
+      else if (lab[i] === 0 && isLine) lum[i] = 255;
+    }
+    return lum;
   }
 
   function upscaleMask(mask, blurR) {
@@ -587,7 +625,7 @@
     return thumbCv.toDataURL('image/png');
   }
   function buildPhoto(m) {
-    var entry = makeEntry(m.lineart ? toLineArt(m.px) : toRegions(m.px, m.detail));
+    var entry = makeEntry(m.lineart ? toLineArt(m.gray) : toRegions(m.px, m.detail));
     store[m.id] = entry;
     m.thumb = makeThumb(entry.cur);
   }
@@ -599,17 +637,34 @@
       later(function () {
         try {
           var c = document.createElement('canvas');
-          c.width = SM; c.height = SM;
+          c.width = N; c.height = N;
           var x = c.getContext('2d', { willReadFrequently: true });
           x.imageSmoothingQuality = 'high';
-          x.fillStyle = '#fff'; x.fillRect(0, 0, SM, SM);
-          var sc = Math.max(SM / img.naturalWidth, SM / img.naturalHeight);
-          var dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
-          x.drawImage(img, (SM - dw) / 2, (SM - dh) / 2, dw, dh);
-          var d = x.getImageData(0, 0, SM, SM).data, rgbPx = new Uint8Array(SM * SM * 3);
-          for (var p = 0, o = 0, q = 0; p < SM * SM; p++, o += 4, q += 3) { rgbPx[q] = d[o]; rgbPx[q + 1] = d[o + 1]; rgbPx[q + 2] = d[o + 2]; }
+          x.fillStyle = '#fff'; x.fillRect(0, 0, N, N);
+          // zuerst das ganze Bild einpassen, damit bei Strichzeichnungen nichts abgeschnitten wird
+          var fit = Math.min(N / img.naturalWidth, N / img.naturalHeight);
+          x.drawImage(img, (N - img.naturalWidth * fit) / 2, (N - img.naturalHeight * fit) / 2, img.naturalWidth * fit, img.naturalHeight * fit);
+          var full = x.getImageData(0, 0, N, N).data;
           photoSeq++;
-          var m = { id: 'foto' + photoSeq, name: 'Foto ' + photoSeq, photo: true, px: rgbPx, detail: 0.5, lineart: isLineArt(rgbPx) };
+          var m;
+          if (isLineArtData(full)) {
+            var g = new Uint8Array(N * N);
+            for (var p = 0, o = 0; p < g.length; p++, o += 4) g[p] = (full[o] * 77 + full[o + 1] * 150 + full[o + 2] * 29) >> 8;
+            m = { id: 'foto' + photoSeq, name: 'Bild ' + photoSeq, photo: true, lineart: true, gray: g, detail: 0.5 };
+          } else {
+            // Foto: quadratisch zuschneiden und in Flächen zerlegen
+            var c2 = document.createElement('canvas');
+            c2.width = SM; c2.height = SM;
+            var x2 = c2.getContext('2d', { willReadFrequently: true });
+            x2.imageSmoothingQuality = 'high';
+            x2.fillStyle = '#fff'; x2.fillRect(0, 0, SM, SM);
+            var sc = Math.max(SM / img.naturalWidth, SM / img.naturalHeight);
+            var dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+            x2.drawImage(img, (SM - dw) / 2, (SM - dh) / 2, dw, dh);
+            var d = x2.getImageData(0, 0, SM, SM).data, rgbPx = new Uint8Array(SM * SM * 3);
+            for (var p2 = 0, o2 = 0, q = 0; p2 < SM * SM; p2++, o2 += 4, q += 3) { rgbPx[q] = d[o2]; rgbPx[q + 1] = d[o2 + 1]; rgbPx[q + 2] = d[o2 + 2]; }
+            m = { id: 'foto' + photoSeq, name: 'Foto ' + photoSeq, photo: true, lineart: false, px: rgbPx, detail: 0.5 };
+          }
           var photos = motifs.filter(function (q) { return q.photo; });
           if (photos.length >= MAXPHOTOS) {
             var old = photos[0];
